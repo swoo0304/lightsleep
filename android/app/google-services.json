@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "337921590817",
+    "firebase_url": "https://ardu-test-a46ed-default-rtdb.firebaseio.com",
+    "project_id": "ardu-test-a46ed",
+    "storage_bucket": "ardu-test-a46ed.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:337921590817:android:93dea54d00222b108c4560",
+        "android_client_info": {
+          "package_name": "com.example.lightsleep"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDP9U82BU3sutEdmEqFXI7VCbbQ6J5Hh1Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
