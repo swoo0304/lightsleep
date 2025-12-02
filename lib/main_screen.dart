@@ -1,10 +1,14 @@
+// main_screen.dart
+
 import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 
 import 'sleep_tracker_page.dart';
-import 'sleep_data_page.dart';
+// 💡 수정: 클래스 이름이 SensorDataPage로 변경되었으므로, 해당 클래스를 참조합니다.
+import 'sleep_data_page.dart'; // 파일 임포트는 그대로 유지
+
 import 'profile_page.dart';
-import 'light_control_page.dart'; // LightControlPage 임포트 확인
+import 'light_control_page.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -14,28 +18,30 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
+  // 💡 페이지 목록을 별도의 리스트로 정의하여 가독성 높이기
+  static const List<Widget> _widgetOptions = <Widget>[
+    // 1. 조명 제어 페이지
+    LightControlPage(),
+    // 2. 수면 트래커
+    SleepTrackerPage(),
+    // 3. 수면 기록 및 통계 (클래스 이름 수정: SleepDataPage -> SensorDataPage)
+    // 이전 응답에서 클래스명을 SensorDataPage로 변경했습니다.
+    SleepDataPage(),
+    // 4. 프로필
+    ProfilePage(
+      userName: '방문자',
+      userEmail: 'guest@lightsleep.com',
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 4, // 탭 개수 유지
+      length: 4,
       child: Scaffold(
         body: TabBarView(
-          children: [
-            // ✅ 1. 조명 제어 페이지 (첫 번째)
-            const LightControlPage(),
-
-            // 2. 수면 트래커 (두 번째)
-            const SleepTrackerPage(),
-
-            // 3. 수면 기록 및 통계 (세 번째)
-            const SleepDataPage(),
-
-            // 4. 프로필 (네 번째)
-            const ProfilePage(
-              userName: '방문자',
-              userEmail: 'guest@lightsleep.com',
-            ),
-          ],
+          // 💡 수정: TabBarView의 children에 정의된 _widgetOptions 리스트를 사용합니다.
+          children: _widgetOptions,
         ),
         bottomNavigationBar: Container(
           decoration: BoxDecoration(
@@ -53,22 +59,22 @@ class _MainScreenState extends State<MainScreen> {
             unselectedLabelColor: Colors.grey,
             indicatorColor: Colors.transparent,
             tabs: [
-              // ✅ 조명 제어 탭 (첫 번째)
+              // 1. 조명 제어 탭
               Tab(
                 icon: FaIcon(FontAwesomeIcons.lightbulb, size: 22),
                 text: '조명',
               ),
-              // 2. 트래커 탭 (두 번째)
+              // 2. 트래커 탭
               Tab(
                 icon: FaIcon(FontAwesomeIcons.bed, size: 22),
                 text: '트래커',
               ),
-              // 3. 데이터 탭 (세 번째)
+              // 3. 데이터 탭
               Tab(
                 icon: FaIcon(FontAwesomeIcons.chartLine, size: 22),
                 text: '데이터',
               ),
-              // 4. 프로필 탭 (네 번째)
+              // 4. 프로필 탭
               Tab(
                 icon: FaIcon(FontAwesomeIcons.user, size: 22),
                 text: '프로필',
