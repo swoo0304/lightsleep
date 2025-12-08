@@ -10,7 +10,7 @@ import 'package:firebase_database/firebase_database.dart';
 
 
 // ----------------------------------------------------------------------
-// A. [sleep_data_page.dart] 에서 가져온 데이터 모델 및 분석 로직
+// A. [sleep_data_page.dart] 에서 가져온 데이터 모델 및 분석 로직 (변경 없음)
 // ----------------------------------------------------------------------
 
 // SensorDataPoint 모델 (RTDB 데이터를 파싱)
@@ -38,8 +38,8 @@ const Map<String, List<double>> _kThresholds = {
   'temperature': [22.0, 26.0], // 섭씨 (℃)
   'humidity': [40.0, 60.0],    // %
   'co2': [000.0, 1000.0],      // ppm
-  'light': [100.0, 300.0],     // 럭스 (Lux)
-  'sound': [300.0, 400.0],     // dB 또는 관련 단위
+  'light': [0.0, 200.0],       // 럭스 (Lux)
+  'sound': [0.0, 600.0],       // dB 또는 관련 단위
 };
 
 // AnalysisResult 모델 (수면 점수 포함)
@@ -59,7 +59,7 @@ class AnalysisResult {
   });
 }
 
-// 주간 데이터를 위한 SleepSession 모델 (날짜, 점수, 세션 시간 포함)
+// 주간 데이터를 위한 SleepSession 모델
 class SleepSession {
   final DateTime date;
   final double sleepScore;
@@ -148,11 +148,9 @@ AnalysisResult _analyzeDataPoints(List<SensorDataPoint> points) {
 }
 
 // ----------------------------------------------------------------------
-// ProfilePage 위젯
+// ProfilePage 위젯 (수정됨)
 // ----------------------------------------------------------------------
 class ProfilePage extends StatefulWidget {
-  // 💡 사용자 정보(userName, userEmail)는 이제 UI에 표시되지 않으나,
-  // 💡 클래스 정의를 유지하여 확장성을 확보합니다.
   final String userName;
   final String userEmail;
 
@@ -186,7 +184,7 @@ class _ProfilePageState extends State<ProfilePage> {
     _initializeFirebase();
   }
 
-  // 💡 Firebase 초기화 (인증 기능 제거)
+  // 💡 Firebase 초기화 (변경 없음)
   Future<void> _initializeFirebase() async {
     try {
       // 1. Firebase 초기화
@@ -212,7 +210,7 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
-  // 💡 특정 세션의 데이터를 Realtime DB에서 가져오는 헬퍼 함수
+  // 💡 특정 세션의 데이터를 Realtime DB에서 가져오는 헬퍼 함수 (변경 없음)
   Future<List<SensorDataPoint>> _fetchDataPoints(String sessionKey) async {
     final databaseRef = _database.ref('$_dbRefPath/$sessionKey');
     final snapshot = await databaseRef.get();
@@ -238,7 +236,7 @@ class _ProfilePageState extends State<ProfilePage> {
     return loadedData;
   }
 
-  // 💡 주간 수면 데이터를 Realtime DB에서 가져와 분석하는 함수
+  // 💡 주간 수면 데이터를 Realtime DB에서 가져와 분석하는 함수 (변경 없음)
   void _fetchWeeklySleepData() async {
     final tes5Ref = _database.ref(_dbRefPath);
 
@@ -331,36 +329,45 @@ class _ProfilePageState extends State<ProfilePage> {
     }
   }
 
+  // ----------------------------------------------------------------------
+  // 💡 build 메서드 (UI 통일 적용)
+  // ----------------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
-    // 💡 사용자 정보/설정 섹션이 제거되면서, 대시보드 위주로 레이아웃이 변경됩니다.
+    // 💡 테마 색상을 직접 지정하여 통일성을 높입니다.
+    const Color primaryColor = Colors.indigo;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('수면 환경 분석'), // 제목 변경
+        title: const Text('주간 수면 환경 분석'), // 제목 변경
         centerTitle: true,
-        backgroundColor: Theme.of(context).primaryColor,
+        backgroundColor: primaryColor, // LightControlPage와 통일
+        foregroundColor: Colors.white,
+        elevation: 4,
       ),
-      body: SingleChildScrollView(
+      body: _isLoading && _weeklyData.isEmpty
+          ? const Center(child: CircularProgressIndicator(color: primaryColor))
+          : SingleChildScrollView(
         padding: const EdgeInsets.all(20.0),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // 1. 주간 통계 및 그래프 섹션 타이틀
-            const Text(
-              '주간 수면 환경 점수 변화',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.black87,
+            const Padding(
+              padding: EdgeInsets.only(left: 4.0, bottom: 8.0),
+              child: Text(
+                '주간 수면 환경 점수 변화',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: primaryColor, // 강조 색상 통일
+                ),
               ),
             ),
-            const SizedBox(height: 10),
 
-            // 2. 차트 (SleepChartPage)
-            _isLoading
-                ? const Center(child: Padding(padding: EdgeInsets.all(40), child: CircularProgressIndicator()))
-                : SleepChartPage(
+            // 2. 차트
+            SleepChartPage(
               weeklyData: _weeklyData,
               averageScore: _averageScore,
               averageDurationHours: _averageDurationHours,
@@ -369,22 +376,35 @@ class _ProfilePageState extends State<ProfilePage> {
             const SizedBox(height: 30),
 
             // 3. 주간 평균 환경 데이터 카드
-            _isLoading
-                ? const SizedBox.shrink()
-                : _buildAverageSensorDataCard(),
+            _buildSectionTitle('주간 평균 수면 환경'),
+            _buildAverageSensorDataCard(),
 
             const SizedBox(height: 30),
 
             // 4. 최적 수면 환경 기준 섹션
             _buildThresholdsSection(),
-            // 💡 맨 아래 불필요한 SizedBox는 제거됩니다.
           ],
         ),
       ),
     );
   }
 
-  // 💡 주간 평균 센서 데이터를 표시하는 카드 위젯
+  // 💡 섹션 제목을 통일된 스타일로 만드는 헬퍼 위젯
+  Widget _buildSectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4.0, bottom: 8.0),
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+          color: Colors.black87,
+        ),
+      ),
+    );
+  }
+
+  // 💡 주간 평균 센서 데이터를 표시하는 카드 위젯 (수정됨)
   Widget _buildAverageSensorDataCard() {
     final Map<String, String> units = {
       'temperature': '℃',
@@ -401,92 +421,68 @@ class _ProfilePageState extends State<ProfilePage> {
       'sound': '소음',
     };
 
-    // 데이터가 없는 경우 처리
     if (_averageSensorData.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    // GridView를 사용하여 5개의 항목을 2x3 또는 3x2 배열로 깔끔하게 배치
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '주간 평균 수면 환경',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
-            color: Colors.black87,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          elevation: 4,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-          child: Padding(
-            padding: const EdgeInsets.all(12.0),
-            child: GridView.count(
-              crossAxisCount: 3, // 3열로 배치
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(), // 내부 스크롤 방지
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.0, // 정사각형 비율 유지
-              children: _averageSensorData.entries.map((entry) {
-                final key = entry.key;
-                final value = entry.value;
-                final displayName = displayNames[key] ?? key;
-                final unit = units[key] ?? '';
+    return Card(
+      elevation: 4,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)), // 카드 스타일 통일
+      child: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: GridView.count(
+          crossAxisCount: 3, // 3열로 배치
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.0,
+          children: _averageSensorData.entries.map((entry) {
+            final key = entry.key;
+            final value = entry.value;
+            final displayName = displayNames[key] ?? key;
+            final unit = units[key] ?? '';
+            final threshold = _kThresholds[key];
+            bool isOptimal = threshold != null ? _isWithinThreshold(value, threshold) : false;
 
-                // 해당 센서의 임계값 가져오기
-                final threshold = _kThresholds[key];
+            Color mainColor = isOptimal ? Colors.green.shade600 : Colors.orange.shade600;
+            IconData icon = _getIconForThreshold(key);
 
-                // 임계값 내에 있는지 확인
-                bool isOptimal = threshold != null
-                    ? _isWithinThreshold(value, threshold)
-                    : false;
-
-                // 최적 범위에 따른 색상 및 아이콘 설정
-                Color mainColor = isOptimal ? Colors.green.shade600 : Colors.orange.shade600;
-                IconData icon = _getIconForThreshold(key);
-
-                return Container(
-                  decoration: BoxDecoration(
-                    color: mainColor.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: mainColor.withOpacity(0.3)),
+            return Container(
+              decoration: BoxDecoration(
+                color: mainColor.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: mainColor.withOpacity(0.3)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FaIcon(icon, size: 20, color: mainColor),
+                  const SizedBox(height: 4),
+                  Text(
+                    displayName,
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      FaIcon(icon, size: 20, color: mainColor),
-                      const SizedBox(height: 4),
-                      Text(
-                        displayName,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${value.toStringAsFixed(1)}$unit',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: mainColor,
-                        ),
-                      ),
-                    ],
+                  const SizedBox(height: 4),
+                  Text(
+                    '${value.toStringAsFixed(1)}$unit',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: mainColor,
+                    ),
                   ),
-                );
-              }).toList(),
-            ),
-          ),
+                ],
+              ),
+            );
+          }).toList(),
         ),
-      ],
+      ),
     );
   }
 
-  // 💡 최적 수면 환경 기준을 표시하는 확장 목록 위젯
+  // 💡 최적 수면 환경 기준을 표시하는 확장 목록 위젯 (수정됨)
   Widget _buildThresholdsSection() {
-    // 센서 이름과 표시 단위를 매핑
     final Map<String, String> sensorDisplayNames = {
       'temperature': '온도 (℃)',
       'humidity': '습도 (%)',
@@ -497,9 +493,9 @@ class _ProfilePageState extends State<ProfilePage> {
 
     return Card(
       elevation: 4,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)), // 카드 스타일 통일
       child: ExpansionTile(
-        initiallyExpanded: false, // 처음에는 닫혀 있도록 설정
+        initiallyExpanded: false,
         leading: const FaIcon(FontAwesomeIcons.circleCheck, color: Colors.green),
         title: const Text(
           '최적 수면 환경 기준',
@@ -543,7 +539,7 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // 💡 센서 타입에 따른 아이콘 반환 헬퍼 함수
+  // 💡 센서 타입에 따른 아이콘 반환 헬퍼 함수 (변경 없음)
   IconData _getIconForThreshold(String key) {
     switch (key) {
       case 'temperature':
@@ -563,7 +559,7 @@ class _ProfilePageState extends State<ProfilePage> {
 }
 
 // ----------------------------------------------------------------------
-// SleepChartPage (주간 수면 통계 차트 위젯)
+// SleepChartPage (주간 수면 통계 차트 위젯) (수정됨)
 // ----------------------------------------------------------------------
 class SleepChartPage extends StatelessWidget {
   final List<SleepSession> weeklyData;
@@ -577,6 +573,57 @@ class SleepChartPage extends StatelessWidget {
     required this.averageDurationHours,
   });
 
+  // 💡 통계 헤더 위젯 (스타일 통일)
+  Widget _buildSummaryHeader(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceAround,
+      children: [
+        _buildStatItem(
+          title: '평균 수면 점수',
+          value: '${averageScore.toStringAsFixed(1)}점',
+          color: Colors.indigo.shade500, // primaryColor 계열로 통일
+          icon: FontAwesomeIcons.rankingStar,
+        ),
+        // 평균 수면 시간 표시
+        _buildStatItem(
+          title: '평균 수면 시간',
+          value: '${averageDurationHours.toStringAsFixed(1)}시간',
+          color: Colors.green.shade500, // 다른 강조 색상 사용
+          icon: FontAwesomeIcons.clock,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatItem({
+    required String title,
+    required String value,
+    required Color color,
+    required IconData icon,
+  }) {
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            FaIcon(icon, size: 14, color: color),
+            const SizedBox(width: 4),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 14, color: Colors.grey),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+              fontSize: 24, fontWeight: FontWeight.bold, color: color),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (weeklyData.isEmpty) {
@@ -584,7 +631,7 @@ class SleepChartPage extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.all(40),
           child: Text(
-            '주간 수면 데이터가 없습니다. Realtime Database의 "tes5" 노드에 데이터가 있는지 확인해 주세요.',
+            '주간 수면 데이터가 없습니다.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 16, color: Colors.grey),
           ),
@@ -615,47 +662,6 @@ class SleepChartPage extends StatelessWidget {
     );
   }
 
-  // 💡 통계 헤더 위젯
-  Widget _buildSummaryHeader(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceAround,
-      children: [
-        _buildStatItem(
-          title: '평균 수면 점수',
-          value: '${averageScore.toStringAsFixed(1)}점',
-          color: Colors.pinkAccent,
-        ),
-        // 평균 수면 시간 표시
-        _buildStatItem(
-          title: '평균 수면 시간',
-          value: '${averageDurationHours.toStringAsFixed(1)}시간',
-          color: Colors.blueAccent,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildStatItem({
-    required String title,
-    required String value,
-    required Color color,
-  }) {
-    return Column(
-      children: [
-        Text(
-          title,
-          style: const TextStyle(fontSize: 14, color: Colors.grey),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: TextStyle(
-              fontSize: 24, fontWeight: FontWeight.bold, color: color),
-        ),
-      ],
-    );
-  }
-
   BarChartData _mainBarData(BuildContext context) {
     final List<BarChartGroupData> barGroups = [];
 
@@ -664,7 +670,7 @@ class SleepChartPage extends StatelessWidget {
       final score = session.sleepScore;
       final xIndex = i;
 
-      barGroups.add(_makeGroup(xIndex, score, context));
+      barGroups.add(_makeGroup(xIndex, score));
     }
 
     return BarChartData(
@@ -674,7 +680,6 @@ class SleepChartPage extends StatelessWidget {
           tooltipMargin: 10,
           getTooltipItem: (group, groupIndex, rod, rodIndex) {
             final score = rod.toY;
-
             return BarTooltipItem(
               '${score.toStringAsFixed(0)}점',
               const TextStyle(
@@ -701,7 +706,6 @@ class SleepChartPage extends StatelessWidget {
               final index = value.toInt();
               if (index >= 0 && index < weeklyData.length) {
                 final dateForDay = weeklyData[index].date;
-                // 💡 X축 레이블을 날짜 형식 (MM/dd)으로 표시
                 final text = Text(
                   DateFormat('MM/dd').format(dateForDay),
                   style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12),
@@ -718,7 +722,7 @@ class SleepChartPage extends StatelessWidget {
       gridData: const FlGridData(show: false),
       groupsSpace: 15,
 
-      maxY: 100, // 점수 Max 100점
+      maxY: 100,
       minY: 0,
       alignment: BarChartAlignment.spaceAround,
       barGroups: barGroups,
@@ -726,7 +730,7 @@ class SleepChartPage extends StatelessWidget {
   }
 
   // BarChartGroupData 생성
-  BarChartGroupData _makeGroup(int x, double score, BuildContext context) {
+  BarChartGroupData _makeGroup(int x, double score) {
     Color barColor;
     if (score >= 90) {
       barColor = Colors.indigo.shade600;

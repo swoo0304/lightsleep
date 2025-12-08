@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:intl/intl.dart';
+import 'dart:async'; // 💡 Timer 사용을 위한 import
 
 class LightControlPage extends StatefulWidget {
   const LightControlPage({super.key});
@@ -24,12 +25,23 @@ class _LightControlPageState extends State<LightControlPage> {
   final DatabaseReference _dbRef = FirebaseDatabase.instance.ref('control');
   final List<String> _modeNames = ['자동 모드', '수동 모드'];
 
+  // 💡 앱 내 예약 타이머
+  Timer? _scheduleTimer;
+
 
   @override
   void initState() {
     super.initState();
     _listenToLightStatus();
   }
+
+  @override
+  void dispose() {
+    // 💡 위젯이 사라질 때 타이머를 반드시 취소해야 메모리 누수를 방지할 수 있습니다.
+    _scheduleTimer?.cancel();
+    super.dispose();
+  }
+
 
   // ✅ RTDB의 상태를 실시간으로 구독하는 리스너
   void _listenToLightStatus() {
@@ -54,8 +66,7 @@ class _LightControlPageState extends State<LightControlPage> {
       }
     });
 
-    // 3. '/control/schedule' 예약 상태 구독
-    // 이 데이터는 아두이노가 읽고 예약 시간에 맞춰 mode와 LED를 업데이트하는 데 사용됩니다.
+    // 3. '/control/schedule' 예약 상태 구독 및 타이머 재설정
     _dbRef.child('schedule').onValue.listen((event) {
       final data = event.snapshot.value;
       if (data != null && data is Map) {
@@ -64,6 +75,8 @@ class _LightControlPageState extends State<LightControlPage> {
           _scheduleBrightnessInt = data['brightness'] as int? ?? 200;
           _isScheduleActive = data['isActive'] as bool? ?? false;
         });
+        // 💡 Firebase 데이터가 업데이트될 때마다 타이머를 재설정합니다.
+        _setInternalScheduleTimer();
       }
     });
   }
@@ -71,6 +84,14 @@ class _LightControlPageState extends State<LightControlPage> {
 
   // 💡 전원 버튼 토글 함수
   void _togglePower() async {
+    // 수동 모드일 때만 전원 제어 허용
+    if (_currentMode == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('수동 모드에서만 조명을 직접 제어할 수 있습니다.')),
+      );
+      return;
+    }
+
     if (_isLightOn) {
       await _dbRef.child('LED').set(0);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -92,6 +113,14 @@ class _LightControlPageState extends State<LightControlPage> {
 
   // 💡 밝기 슬라이더 값 변경 함수
   void _onBrightnessChanged(double newValue) async {
+    // 수동 모드일 때만 밝기 제어 허용
+    if (_currentMode == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('수동 모드에서만 밝기를 직접 제어할 수 있습니다.')),
+      );
+      return;
+    }
+
     setState(() {
       _brightnessValue = newValue;
       _isLightOn = newValue > 0;
@@ -102,10 +131,12 @@ class _LightControlPageState extends State<LightControlPage> {
     try {
       await _dbRef.child('LED').set(brightnessInt);
     } catch (e) {
-      print('밝기 제어 실패: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('밝기 제어 실패: $e')),
-      );
+      if (mounted) {
+        print('밝기 제어 실패: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('밝기 제어 실패: $e')),
+        );
+      }
     }
   }
 
@@ -116,24 +147,110 @@ class _LightControlPageState extends State<LightControlPage> {
     try {
       await _dbRef.child('mode').set(newMode);
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(newMode == 0 ? '자동 모드로 설정되었습니다.' : '수동 모드로 설정되었습니다.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(newMode == 0 ? '자동 모드로 설정되었습니다.' : '수동 모드로 설정되었습니다.')),
+        );
+      }
     } catch (e) {
-      print('모드 변경 실패: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('모드 변경 실패: $e')),
-      );
+      if (mounted) {
+        print('모드 변경 실패: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('모드 변경 실패: $e')),
+        );
+      }
     }
   }
 
   // ===============================================
-  // ✅ 예약 설정 기능
+  // ✅ 예약 설정 기능 (앱 내 타이머를 포함하도록 수정)
   // ===============================================
 
-  // ✅ 예약 설정을 저장하는 함수
-  // 이 예약 정보는 아두이노가 읽고 (isActive가 true인 경우) 예약 시간에 맞춰
-  // /control/mode를 1(수동)로, /control/LED를 설정된 brightness 값으로 업데이트합니다.
+  // 💡 예약된 시간이 될 때 실행되는 함수
+  void _executeSchedule() async {
+    if (!_isScheduleActive) return;
+
+    try {
+      // 1. LED 밝기 업데이트
+      await _dbRef.child('LED').set(_scheduleBrightnessInt);
+
+      // 2. 모드를 수동(1)으로 전환 (예약 실행 후 수동 제어를 위해)
+      await _dbRef.child('mode').set(1);
+
+      if (mounted) {
+        String action = _scheduleBrightnessInt == 0 ? '꺼졌습니다' : '켜졌습니다 (${_scheduleBrightnessInt})';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('💡 예약 시간(${_scheduleTime})이 되어 조명이 $action.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        print('예약 실행 실패: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('예약 실행 중 오류 발생: $e')),
+        );
+      }
+    }
+
+    // 💡 예약 실행 후, 다음 날 같은 시간에 다시 타이머를 설정합니다.
+    _setInternalScheduleTimer();
+  }
+
+
+  // 💡 예약된 시간을 계산하고 타이머를 설정하는 핵심 로직
+  void _setInternalScheduleTimer() {
+    // 기존 타이머가 있다면 취소합니다.
+    _scheduleTimer?.cancel();
+
+    if (!_isScheduleActive) {
+      return;
+    }
+
+    try {
+      final now = DateTime.now();
+      final parts = _scheduleTime.split(':');
+      final hour = int.parse(parts[0]);
+      final minute = int.parse(parts[1]);
+
+      // 오늘 예약 시간
+      var scheduledDateTime = DateTime(
+        now.year,
+        now.month,
+        now.day,
+        hour,
+        minute,
+      );
+
+      // 현재 시각보다 이전이라면, 다음 날로 설정합니다. (시차 보정)
+      if (scheduledDateTime.isBefore(now)) {
+        scheduledDateTime = scheduledDateTime.add(const Duration(days: 1));
+      }
+
+      // 예약 실행까지 남은 시간 계산
+      final durationUntilExecution = scheduledDateTime.difference(now);
+
+      if (durationUntilExecution.isNegative) {
+        // 이미 지났다면 다음 날로 설정되어 durationUntilExecution은 항상 양수여야 합니다.
+        // 예외 상황 발생 시 다음 날로 재설정합니다.
+        print("Duration calculation error, setting timer for next day.");
+        scheduledDateTime = scheduledDateTime.add(const Duration(days: 1));
+        final nextDuration = scheduledDateTime.difference(now);
+
+        _scheduleTimer = Timer(nextDuration, _executeSchedule);
+        print('✅ 예약 타이머 설정 완료 (다음 날): $scheduledDateTime');
+      } else {
+        // 타이머 설정
+        _scheduleTimer = Timer(durationUntilExecution, _executeSchedule);
+        print('✅ 예약 타이머 설정 완료: $scheduledDateTime');
+      }
+
+    } catch (e) {
+      print('예약 타이머 설정 실패: $e');
+    }
+  }
+
+
+  // ✅ 예약 설정을 저장하는 함수 (Firebase에 예약 정보를 저장하고, 앱 내 타이머를 설정)
   void _saveSchedule() async {
     try {
       // Firebase에 저장할 Map 데이터
@@ -141,20 +258,26 @@ class _LightControlPageState extends State<LightControlPage> {
         'time': _scheduleTime,
         'brightness': _scheduleBrightnessInt, // 0~255 값 (0이면 끄기)
         'isActive': _isScheduleActive,
-        // 예약이 실행되면 mode를 1로 전환할 것이라고 가정합니다.
       });
+
+      // 💡 Firebase에 저장된 후, 리스너에 의해 _setInternalScheduleTimer가 호출될 것입니다.
+      // (_listenToLightStatus 함수 참고)
 
       // 다이얼로그 닫기
       if (mounted) Navigator.of(context).pop();
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('조명 예약 설정이 저장되었습니다.')),
-      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('조명 예약 설정이 저장되었습니다.')),
+        );
+      }
     } catch (e) {
-      print('예약 설정 저장 실패: $e');
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('예약 설정 저장 실패: $e')),
-      );
+      if (mounted) {
+        print('예약 설정 저장 실패: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('예약 설정 저장 실패: $e')),
+        );
+      }
     }
   }
 
@@ -316,10 +439,12 @@ class _LightControlPageState extends State<LightControlPage> {
 
   @override
   Widget build(BuildContext context) {
-    final buttonColor = _isLightOn ? Colors.red.shade400 : Colors.grey.shade500;
-    final iconColor = _isLightOn ? Colors.white : Colors.white;
-
+    // 수동 모드가 아닐 때 (자동 모드일 때) 밝기 제어 기능을 비활성화 시킵니다.
     final isManualMode = _currentMode == 1;
+
+    // 전원 버튼 스타일 결정
+    final buttonColor = _isLightOn && isManualMode ? Colors.red.shade400 : Colors.grey.shade500;
+    final iconColor = Colors.white;
 
     // 현재 예약 정보 표시를 위한 문자열
     String scheduleInfo;
@@ -335,6 +460,8 @@ class _LightControlPageState extends State<LightControlPage> {
       appBar: AppBar(
         title: const Text('조명 제어'),
         centerTitle: true,
+        backgroundColor: Colors.indigo,
+        foregroundColor: Colors.white,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -350,8 +477,8 @@ class _LightControlPageState extends State<LightControlPage> {
                 height: 150,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: buttonColor,
-                  boxShadow: _isLightOn
+                  color: isManualMode ? buttonColor : Colors.grey.shade400,
+                  boxShadow: _isLightOn && isManualMode
                       ? [
                     BoxShadow(
                       color: Colors.red.withOpacity(0.6),
@@ -372,11 +499,13 @@ class _LightControlPageState extends State<LightControlPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              _isLightOn ? '현재 밝기: ${(_brightnessValue * 100).round()}%' : '조명 꺼짐',
+              isManualMode
+                  ? (_isLightOn ? '현재 밝기: ${(_brightnessValue * 100).round()}%' : '조명 꺼짐')
+                  : '자동 모드 실행 중',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
-                color: _isLightOn ? Colors.black87 : Colors.grey.shade600,
+                color: isManualMode && _isLightOn ? Colors.black87 : Colors.grey.shade600,
               ),
             ),
 
@@ -397,7 +526,7 @@ class _LightControlPageState extends State<LightControlPage> {
                         min: 0.0,
                         max: 1.0,
                         divisions: 255,
-                        activeColor: Colors.blue.shade400,
+                        activeColor: isManualMode ? Colors.blue.shade400 : Colors.grey.shade400,
                         inactiveColor: Colors.grey.shade300,
                         // 수동 모드일 때만 변경 가능
                         onChanged: isManualMode ? _onBrightnessChanged : null,
@@ -415,6 +544,14 @@ class _LightControlPageState extends State<LightControlPage> {
                 ),
               ),
             ),
+            if (!isManualMode)
+              const Padding(
+                padding: EdgeInsets.only(top: 10.0),
+                child: Text(
+                  '자동 모드에서는 밝기를 수동으로 조절할 수 없습니다.',
+                  style: TextStyle(color: Colors.red, fontSize: 13),
+                ),
+              ),
             const SizedBox(height: 50),
 
             // 3. 하단 제어 버튼 (자동 모드 / 예약 설정)
@@ -423,8 +560,8 @@ class _LightControlPageState extends State<LightControlPage> {
               children: [
                 // ✅ 자동/수동 모드 버튼
                 _buildModeButtonItem(
-                  icon: FontAwesomeIcons.lightbulb,
-                  label: _modeNames[_currentMode],
+                  icon: isManualMode ? FontAwesomeIcons.lightbulb : FontAwesomeIcons.robot,
+                  label: isManualMode ? '수동 모드 (전환)' : '자동 모드 (전환)',
                   color: isManualMode ? Colors.green : Colors.orange,
                   onTap: () {
                     final newMode = isManualMode ? 0 : 1;
@@ -468,7 +605,9 @@ class _LightControlPageState extends State<LightControlPage> {
           onTap: onTap,
           borderRadius: BorderRadius.circular(20),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 20),
+            // 💡 명시적인 높이 설정으로 두 버튼의 크기를 통일
+            height: 140,
+            padding: const EdgeInsets.symmetric(vertical: 10), // 높이 통일을 위해 수직 패딩 조정
             decoration: BoxDecoration(
               color: backgroundColor,
               borderRadius: BorderRadius.circular(20),
@@ -487,6 +626,7 @@ class _LightControlPageState extends State<LightControlPage> {
                 const SizedBox(height: 10),
                 Text(
                   label,
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,

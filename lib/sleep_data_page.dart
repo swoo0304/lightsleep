@@ -27,13 +27,12 @@ class SensorDataPoint {
 }
 
 // D. 수면 환경 임계값 정의
-// CO2 임계값을 1000 ppm 이하를 정상(최적 범위)으로 간주하도록 수정했습니다.
 const Map<String, List<double>> _kThresholds = {
   'temperature': [22.0, 26.0], // 온도 (°C)
   'humidity': [40.0, 60.0],    // 습도 (%)
-  'co2': [000.0, 1000.0],      // CO2 (PPM): 0000~1000 ppm을 최적 범위로 설정 (1000 이하를 정상으로 간주)
-  'light': [100.0, 300.0],     // 조도 (Lux)
-  'sound': [300.0, 400.0],     // 소음 (dB)
+  'co2': [000.0, 1000.0],      // CO2 (PPM)
+  'light': [000.0, 200.0],     // 조도 (Lux)
+  'sound': [000.0, 600.0],     // 소음 (dB)
 };
 
 // --------------------
@@ -45,7 +44,6 @@ class AnalysisResult {
   final String overallStatus;
   final IconData overallIcon;
   final Color overallColor;
-  // 필드명을 grandAveragePercentage -> sleepScore로 변경
   final double sleepScore;
 
   AnalysisResult({
@@ -53,7 +51,7 @@ class AnalysisResult {
     required this.overallStatus,
     required this.overallIcon,
     required this.overallColor,
-    required this.sleepScore, // 필드명 변경
+    required this.sleepScore,
   });
 }
 
@@ -319,30 +317,10 @@ class _SleepDataPageState extends State<SleepDataPage> with SingleTickerProvider
     });
   }
 
-  // G. 단일 데이터 포인트의 수면 점수(5점 만점)를 계산하는 함수 (상세 리스트용 - 현재는 사용 안 함)
-  /*
-  Map<String, dynamic> _calculateDataPointScore(SensorDataPoint point) {
-    int normalCount = 0;
-
-    if (_isWithinThreshold(point.temperature, _kThresholds['temperature']!)) normalCount++;
-    if (_isWithinThreshold(point.humidity, _kThresholds['humidity']!)) normalCount++;
-    // CO2 값은 double로 변환하여 임계값 체크
-    if (_isWithinThreshold(point.co2.toDouble(), _kThresholds['co2']!)) normalCount++;
-    if (_isWithinThreshold(point.light.toDouble(), _kThresholds['light']!)) normalCount++;
-    if (_isWithinThreshold(point.sound.toDouble(), _kThresholds['sound']!)) normalCount++;
-
-    return {
-      'score': normalCount,
-      'status': normalCount == 5 ? '정상' : '비정상'
-    };
-  }
-  */
-
-
   // 4. 센서 데이터 타입에 따라 FlSpot 리스트와 최대/최소 Y값을 반환하는 함수
   Map<String, dynamic> getSensorData(String sensorType) {
     if (_currentDataPoints.isEmpty) {
-      return {'spots': <FlSpot>[], 'maxY': 1.0, 'minY': 0.0, 'maxX': 1.0, 'timeUnit': ''};
+      return {'spots': <FlSpot>[], 'maxY': 1.0, 'minY': 0.0, 'maxX': 1.0, 'timeUnit': '초'};
     }
 
     final int startTime = _currentDataPoints.first.timestamp;
@@ -351,370 +329,132 @@ class _SleepDataPageState extends State<SleepDataPage> with SingleTickerProvider
     double minVal = double.infinity;
     double maxX = 0.0;
 
-    List<FlSpot> spots = _currentDataPoints.map((point) {
-      double elapsedTimeMinutes = (point.timestamp - startTime) / 60000.0;
-      double value;
+    final fieldName = _mapSensorTypeToFieldName(sensorType);
 
-      switch (sensorType) {
-        case 'CO2 (PPM)':
+    List<FlSpot> spots = _currentDataPoints.map((point) {
+      double value;
+      switch (fieldName) {
+        case 'co2':
           value = point.co2.toDouble();
           break;
-        case '온도 (°C)':
+        case 'temperature':
           value = point.temperature;
           break;
-        case '습도 (%)':
+        case 'humidity':
           value = point.humidity;
           break;
-        case '조도 (Lux)':
+        case 'light':
           value = point.light.toDouble();
           break;
-        case '소음 (dB)':
+        case 'sound':
           value = point.sound.toDouble();
           break;
         default:
           value = 0.0;
       }
 
-      maxVal = max(maxVal, value);
-      minVal = min(minVal, value);
-      maxX = max(maxX, elapsedTimeMinutes);
+      final xTime = (point.timestamp - startTime) / 1000.0; // 초 단위 시간
+      if (xTime > maxX) maxX = xTime;
+      if (value > maxVal) maxVal = value;
+      if (value < minVal) minVal = value;
 
-      return FlSpot(elapsedTimeMinutes, value);
+      return FlSpot(xTime, value);
     }).toList();
 
-    double paddingY = max(10.0, maxVal * 0.1);
+    // Max/Min 보정
+    if (spots.length == 1) {
+      minVal = max(0.0, maxVal - 10.0);
+      maxVal = maxVal + 10.0;
+    } else if (minVal == maxVal) {
+      minVal = max(0.0, minVal - 10.0);
+      maxVal = maxVal + 10.0;
+    } else {
+      double padding = (maxVal - minVal) * 0.1;
+      maxVal += padding;
+      minVal = max(0.0, minVal - padding);
+    }
+
+    // 데이터 포인트가 하나일 경우 차트 오류 방지를 위해 최소값 1.0으로 설정
+    if (maxX == 0.0) {
+      maxX = 1.0;
+    }
+
 
     return {
       'spots': spots,
-      'maxY': maxVal.isFinite ? maxVal + paddingY : 1.0,
-      'minY': minVal.isFinite ? max(0.0, minVal - paddingY) : 0.0,
-      'maxX': maxX.isFinite ? maxX : 1.0,
-      'timeUnit': '분'
+      'maxY': maxVal,
+      'minY': minVal,
+      'maxX': maxX,
+      'timeUnit': '초', // x축 단위
     };
   }
 
+  // ===============================================
+  // UI 통일을 위한 커스텀 위젯
+  // ===============================================
 
-  // 5. 단일 센서에 대한 LineChartData를 생성하는 함수
-  LineChartData getChartData(String sensorType, Color lineColor) {
-    final data = getSensorData(sensorType);
-    final List<FlSpot> spots = data['spots'];
-    final double maxY = data['maxY'];
-    final double minY = data['minY'];
-    final double maxXMinutes = data['maxX'];
+  // ✅ LightControlPage의 대형 버튼 스타일을 적용한 수면 점수 표시 카드
+  Widget _buildScoreDisplayCard(AnalysisResult analysis) {
+    final score = analysis.sleepScore;
+    final color = analysis.overallColor;
 
-    double minX = 0;
-
-    double xInterval;
-    String timeUnit;
-
-    if (maxXMinutes > 180) {
-      xInterval = (maxXMinutes / 5).ceilToDouble();
-      if (xInterval < 30) xInterval = 30;
-      timeUnit = '시간';
-    } else {
-      xInterval = (maxXMinutes / 5).ceilToDouble();
-      if (xInterval < 1) xInterval = 1;
-      timeUnit = '분';
-    }
-
-    double yInterval = (maxY - minY) / 5;
-    if (yInterval < 1) yInterval = 1;
-
-    return LineChartData(
-      gridData: FlGridData(
-        show: true,
-        drawVerticalLine: true,
-        horizontalInterval: yInterval,
-        verticalInterval: xInterval,
-        getDrawingHorizontalLine: (value) => FlLine(color: Colors.grey.withOpacity(0.3), strokeWidth: 1),
-        getDrawingVerticalLine: (value) => FlLine(color: Colors.grey.withOpacity(0.3), strokeWidth: 1),
-      ),
-      titlesData: FlTitlesData(
-        show: true,
-        topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        bottomTitles: AxisTitles(
-          axisNameWidget: Text('경과 시간 ($timeUnit)'),
-          axisNameSize: 20,
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 30,
-            interval: xInterval,
-            getTitlesWidget: (value, meta) {
-              String labelText;
-              if (timeUnit == '시간') {
-                labelText = (value / 60.0).toStringAsFixed(1);
-              } else {
-                labelText = value.toStringAsFixed(0);
-              }
-              return SideTitleWidget(
-                axisSide: meta.axisSide,
-                child: Text(labelText, style: const TextStyle(fontSize: 10)),
-              );
-            },
-          ),
+    return Center(
+      child: Container(
+        width: 180,
+        height: 180,
+        margin: const EdgeInsets.only(bottom: 20, top: 20),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: color.withOpacity(0.9),
+          boxShadow: [
+            BoxShadow(
+              color: color.withOpacity(0.5),
+              blurRadius: 20,
+              spreadRadius: 5,
+            ),
+          ],
         ),
-        leftTitles: AxisTitles(
-          sideTitles: SideTitles(
-            showTitles: true,
-            reservedSize: 40,
-            interval: yInterval,
-            getTitlesWidget: (value, meta) {
-              return Text(value.toStringAsFixed(1), style: const TextStyle(fontSize: 10));
-            },
-          ),
-        ),
-      ),
-      borderData: FlBorderData(
-        show: true,
-        border: Border.all(color: const Color(0xff37434d), width: 1),
-      ),
-      minX: minX,
-      maxX: maxXMinutes,
-      minY: minY,
-      maxY: maxY,
-      lineBarsData: [
-        LineChartBarData(
-          spots: spots,
-          isCurved: true,
-          color: lineColor,
-          barWidth: 2,
-          isStrokeCapRound: true,
-          dotData: const FlDotData(show: false),
-          belowBarData: BarAreaData(show: false),
-        ),
-      ],
-    );
-  }
-
-  // 6. 최근 세션 선택기 위젯
-  Widget _buildSessionSelector() {
-    if (_sessionSummaries.isEmpty) {
-      return const SizedBox(
-        height: 100,
-        child: Center(
-          child: Text('최근 수면 세션 기록이 없습니다.'),
-        ),
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          '최근 7개 수면 세션',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 120, // 카드의 높이
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            itemCount: _sessionSummaries.length,
-            itemBuilder: (context, index) {
-              final summary = _sessionSummaries[index];
-              final isSelected = summary.sessionKey == _selectedSessionKey;
-              final analysis = summary.analysis;
-              final Color borderColor = isSelected ? analysis.overallColor : Colors.transparent;
-
-              return GestureDetector(
-                onTap: () {
-                  if (!isSelected) {
-                    _loadSensorDataForSession(summary.sessionKey);
-                  }
-                },
-                child: Card(
-                  margin: const EdgeInsets.only(right: 12),
-                  elevation: 4,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: borderColor, width: isSelected ? 3 : 1),
-                  ),
-                  child: Container(
-                    width: 150,
-                    padding: const EdgeInsets.all(10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '#${_sessionSummaries.length - index}', // 최신순으로 1, 2, 3..
-                          style: TextStyle(
-                              fontSize: 12,
-                              color: isSelected ? analysis.overallColor : Colors.grey,
-                              fontWeight: FontWeight.bold
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          summary.dateText,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const Spacer(),
-                        Row(
-                          children: [
-                            Icon(analysis.overallIcon, color: analysis.overallColor, size: 20),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                analysis.overallStatus, // '최적', '매우 좋음' 등 표시
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: analysis.overallColor,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                        // 점수 표시로 변경
-                        Text(
-                          '${analysis.sleepScore.toStringAsFixed(0)}점',
-                          style: const TextStyle(fontSize: 12, color: Colors.black54),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const Divider(height: 25),
-      ],
-    );
-  }
-
-  // 7. 현재 선택된 세션의 상세 분석 카드 위젯
-  Widget _buildSessionAnalysisCard(String currentSensorType) {
-    if (_currentAnalysisResult == null || _selectedSessionKey == null) {
-      return const SizedBox.shrink();
-    }
-
-    final AnalysisResult analysis = _currentAnalysisResult!;
-
-    // 현재 선택된 센서의 필드명 찾기 (예: '온도 (°C)' -> 'temperature')
-    final String fieldName = _mapSensorTypeToFieldName(currentSensorType);
-
-    // 현재 센서의 최적 비율 값
-    final double currentPercentage = analysis.optimalPercentage[fieldName] ?? 0.0;
-
-    // 백분율에 따른 색상 결정
-    Color indicatorColor;
-    if (currentPercentage >= 80) {
-      indicatorColor = Colors.lightGreen.shade600;
-    } else if (currentPercentage >= 50) {
-      indicatorColor = Colors.amber.shade600;
-    } else {
-      indicatorColor = Colors.redAccent;
-    }
-
-    // 센서의 임계값 및 단위
-    String thresholdRange = 'N/A';
-    String unit = '';
-
-    List<double>? threshold;
-    if (fieldName.isNotEmpty) {
-      threshold = _kThresholds[fieldName];
-    }
-
-    if (threshold != null) {
-      thresholdRange = '${threshold[0].toStringAsFixed(0)}~${threshold[1].toStringAsFixed(0)}';
-    }
-
-    if (fieldName == 'co2') unit = 'PPM';
-    else if (fieldName == 'temperature') unit = '°C';
-    else if (fieldName == 'humidity') unit = '%';
-    else if (fieldName == 'light') unit = 'Lux';
-    else if (fieldName == 'sound') unit = 'dB';
-
-
-    return Card(
-      elevation: 6,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-      margin: const EdgeInsets.only(bottom: 20),
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // 1. 수면 점수 요약 섹션
+            // ----------------------------------------------------
+            // 1. "수면 점수 / 100" 텍스트를 위로 배치 (수정됨)
+            // ----------------------------------------------------
+            Text(
+              '수면 점수 / 100',
+              style: TextStyle(
+                fontSize: 15, // 크기 약간 확대
+                fontWeight: FontWeight.w500,
+                color: Colors.white.withOpacity(0.8),
+              ),
+            ),
+            const SizedBox(height: 2), // 간격 줄임
+            // ----------------------------------------------------
+            // 2. 점수 숫자 텍스트를 크게 배치 (수정됨)
+            // ----------------------------------------------------
+            Text(
+              '${score.toStringAsFixed(1)}',
+              style: const TextStyle(
+                fontSize: 60, // 크기 대폭 확대 (48 -> 60)
+                fontWeight: FontWeight.w900,
+                color: Colors.white,
+              ),
+            ),
+            // ----------------------------------------------------
+            // 3. 상태 텍스트를 점수 아래에 배치
+            // ----------------------------------------------------
+            const SizedBox(height: 8),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(analysis.overallIcon, size: 40, color: analysis.overallColor),
-                const SizedBox(width: 20),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 제목 변경
-                      const Text(
-                        '수면 환경 점수 (100점 만점)',
-                        style: TextStyle(fontSize: 14, color: Colors.grey),
-                      ),
-                      Text(
-                        // 상태명 변경 없음 (최적, 보통 등)
-                        analysis.overallStatus,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                          color: analysis.overallColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // 점수 표시로 변경
+                Icon(analysis.overallIcon, size: 16, color: Colors.white),
+                const SizedBox(width: 4),
                 Text(
-                  '${analysis.sleepScore.toStringAsFixed(0)}점',
+                  analysis.overallStatus,
                   style: const TextStyle(
-                    fontSize: 28,
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: Colors.black87,
-                  ),
-                ),
-              ],
-            ),
-
-            const Divider(height: 30, thickness: 1),
-
-            // 2. 현재 탭 센서의 상세 분석 섹션
-            const Text(
-              '선택 항목 최적 범위 유지 비율',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 15),
-
-            Row(
-              children: [
-                Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: indicatorColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 현재 센서 이름 및 최적 범위 표시
-                      Text(
-                        // CO2의 경우 이제 '400~1000 PPM'으로 표시됩니다.
-                        '$currentSensorType (최적: $thresholdRange $unit)',
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      // 현재 센서의 유지 비율 표시 (이 부분은 백분율 유지)
-                      Text(
-                        '총 시간의 ${currentPercentage.toStringAsFixed(1)}% 만족',
-                        style: TextStyle(fontSize: 20, color: indicatorColor, fontWeight: FontWeight.w800),
-                      ),
-                    ],
+                    color: Colors.white,
                   ),
                 ),
               ],
@@ -725,183 +465,323 @@ class _SleepDataPageState extends State<SleepDataPage> with SingleTickerProvider
     );
   }
 
+  // ✅ LightControlPage의 하단 제어 버튼 스타일을 적용한 세션 선택 카드
+  Widget _buildSessionCard(SessionSummary summary) {
+    final isSelected = summary.sessionKey == _selectedSessionKey;
+    final color = isSelected ? Colors.indigo.shade700 : summary.analysis.overallColor.withOpacity(0.8);
+    final borderColor = isSelected ? Colors.indigo.shade300 : Colors.transparent;
 
-  @override
-  Widget build(BuildContext context) {
-    if (_sessionSummaries.isEmpty && !_isLoading) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('수면 데이터 시각화')),
-        body: const Center(
-          child: Text('Firebase tes5 노드에 기록된 수면 세션이 없습니다.'),
-        ),
-      );
-    }
-
-    // 앱바 제목에 수면 점수 추가 (선택된 세션이 있을 경우)
-    String appBarTitle = '수면 환경 데이터';
-    if (_selectedSessionKey != null && _currentAnalysisResult != null) {
-      final score = _currentAnalysisResult!.sleepScore.toStringAsFixed(0);
-      final date = DateFormat('MM월 dd일 HH:mm').format(DateTime.fromMillisecondsSinceEpoch(int.parse(_selectedSessionKey!)));
-      // 점수 표시
-      appBarTitle = '$date 세션 (점수: $score점)';
-    }
-
-    return DefaultTabController(
-      length: _sensorConfigs.length,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(appBarTitle), // 점수 포함된 제목으로 변경
-          centerTitle: true,
-          bottom: TabBar(
-            controller: _tabController,
-            isScrollable: true,
-            tabs: _sensorConfigs.keys.map((name) => Tab(text: name)).toList(),
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 8.0),
+      elevation: isSelected ? 8 : 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(15),
+        side: BorderSide(color: borderColor, width: 3),
+      ),
+      child: InkWell(
+        onTap: () => _loadSensorDataForSession(summary.sessionKey),
+        borderRadius: BorderRadius.circular(15),
+        child: Container(
+          width: 120,
+          padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 8),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(15),
           ),
-        ),
-        body: _isLoading && _currentDataPoints.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : TabBarView(
-          controller: _tabController,
-          children: _sensorConfigs.entries.map((entry) {
-            String sensorType = entry.key;
-            Color lineColor = entry.value;
-
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. 최근 세션 선택기
-                  _buildSessionSelector(),
-
-                  // 2. 현재 세션 요약 및 상세 분석 카드
-                  _buildSessionAnalysisCard(sensorType),
-
-                  if (_selectedSessionKey != null)
-                    Text(
-                      '선택 세션: tes5/$_selectedSessionKey',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-
-                  // 3. 그래프 제목
-                  const SizedBox(height: 20),
-                  Text(
-                    '$sensorType 변화 그래프',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 10),
-
-                  // 4. 시각화 차트 영역
-                  AspectRatio(
-                    aspectRatio: 1.70,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 18, left: 12, top: 24, bottom: 12),
-                      child: LineChart(
-                        getChartData(sensorType, lineColor),
-                      ),
-                    ),
-                  ),
-
-                  // 5. 로드된 데이터 목록 (사용자 요청에 따라 제거됨)
-                  // const Divider(),
-                  // _buildDataList(sensorType),
-                ],
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                summary.dateText.split(' ')[0], // 날짜
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
               ),
-            );
-          }).toList(),
+              Text(
+                summary.dateText.split(' ')[1], // 시간
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.white70,
+                ),
+              ),
+              const Divider(height: 10, thickness: 1, color: Colors.white30),
+              Icon(summary.analysis.overallIcon, size: 24, color: Colors.white),
+              const SizedBox(height: 4),
+              Text(
+                summary.analysis.overallStatus,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 
-// 8. 로드된 데이터 목록 표시 위젯 (사용자 요청으로 제거됨)
-/*
-  Widget _buildDataList(String currentSensorType) {
-    if (_currentDataPoints.isEmpty) {
-      return const SizedBox.shrink();
+  // ✅ 센서 데이터 그래프 위젯
+  Widget _buildSensorLineChart(String sensorType, Color color) {
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator(color: Colors.indigo));
     }
 
-    // 현재 센서 타입에 해당하는 필드 이름과 단위 가져오기
-    String fieldName = _mapSensorTypeToFieldName(currentSensorType);
-    String unit = '';
+    final data = getSensorData(sensorType);
+    final spots = data['spots'] as List<FlSpot>;
+    final maxY = data['maxY'] as double;
+    final minY = data['minY'] as double;
+    final maxX = data['maxX'] as double; // 0이 아님을 보장
 
-    if (currentSensorType.contains('CO2')) unit = 'PPM';
-    else if (currentSensorType.contains('온도')) unit = '°C';
-    else if (currentSensorType.contains('습도')) unit = '%';
-    else if (currentSensorType.contains('조도')) unit = 'Lux';
-    else if (currentSensorType.contains('소음')) unit = 'dB';
+    if (spots.isEmpty) {
+      return Center(
+        child: Text(
+          '선택된 세션에 데이터가 없습니다.',
+          style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+        ),
+      );
+    }
+
+    // ====================================================================
+    // LineChartBarData 구성
+    // ====================================================================
+
+    List<LineChartBarData> bars = [];
+
+    // 1. 메인 데이터 라인 및 선 아래 전체 영역 채우기
+    bars.add(LineChartBarData(
+      spots: spots,
+      isCurved: true,
+      color: color,
+      barWidth: 3,
+      isStrokeCapRound: true,
+      dotData: const FlDotData(show: false),
+      belowBarData: BarAreaData(
+        show: true,
+        color: color.withOpacity(0.3), // 선 아래 전체 영역 채우기
+      ),
+    ));
 
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('\n--- 로드된 데이터 목록 (최신 10개) - $currentSensorType ---', style: const TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 10),
+    return Padding(
+      // 좌우 패딩만 유지하고 상하 패딩은 titlesData에서 조정하여 오버플로우 방지
+      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+      child: LineChart(
+        LineChartData(
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: true,
+            horizontalInterval: (maxY - minY) / 5,
+            verticalInterval: maxX / 6,
+            getDrawingHorizontalLine: (value) => const FlLine(color: Colors.black12, strokeWidth: 1),
+            getDrawingVerticalLine: (value) => const FlLine(color: Colors.black12, strokeWidth: 1),
+          ),
+          titlesData: FlTitlesData(
+            show: true,
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 25, // 오버플로우 방지를 위해 25 유지
+                interval: maxX / 6,
+                getTitlesWidget: (value, meta) {
+                  final duration = Duration(seconds: value.toInt());
+                  // 1초 미만인 경우 (단일 데이터 포인트로 maxX=1.0인 경우) 오류 방지를 위해
+                  if (maxX == 1.0 && value > 0.9) return const Text('시작', style: TextStyle(fontSize: 10, color: Colors.grey));
 
-        ..._currentDataPoints.reversed.take(10).map((point) {
-          final pointScoreResult = _calculateDataPointScore(point);
-          final pointStatus = pointScoreResult['status'] as String;
-          final pointScore = pointScoreResult['score'] as int;
-
-          // 현재 선택된 센서의 값만 추출
-          dynamic sensorValue;
-          bool isOptimal = false;
-
-          if (fieldName == 'co2') {
-            sensorValue = point.co2;
-            isOptimal = _isWithinThreshold(point.co2.toDouble(), _kThresholds['co2']!);
-          } else if (fieldName == 'temperature') {
-            sensorValue = point.temperature;
-            isOptimal = _isWithinThreshold(point.temperature, _kThresholds['temperature']!);
-          } else if (fieldName == 'humidity') {
-            sensorValue = point.humidity;
-            isOptimal = _isWithinThreshold(point.humidity, _kThresholds['humidity']!);
-          } else if (fieldName == 'light') {
-            sensorValue = point.light;
-            isOptimal = _isWithinThreshold(point.light.toDouble(), _kThresholds['light']!);
-          } else if (fieldName == 'sound') {
-            sensorValue = point.sound;
-            isOptimal = _isWithinThreshold(point.sound.toDouble(), _kThresholds['sound']!);
-          }
-
-          // 표시할 상세 값 문자열 (소수점 처리)
-          String valueText = sensorValue is double
-              ? sensorValue.toStringAsFixed(1)
-              : sensorValue.toString();
-
-          // 최적 범위 텍스트 및 색상
-          Color detailColor = isOptimal ? Colors.green.shade600 : Colors.redAccent;
-
-          return Card(
-            margin: const EdgeInsets.only(bottom: 8.0),
-            child: ListTile(
-              leading: Icon(
-                isOptimal ? Icons.check_circle_outline : Icons.warning_amber_outlined,
-                color: isOptimal ? Colors.green.shade600 : Colors.redAccent,
-              ),
-              title: Text(DateFormat('M월 d일 HH:mm:ss').format(point.dateTime)),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '$currentSensorType: $valueText $unit',
-                    style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: detailColor
-                    ),
-                  ),
-                  Text(
-                      '환경 만족 항목: $pointScore/5 ($pointStatus)',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey)
-                  ),
-                ],
+                  String formatted = DateFormat('HH:mm:ss').format(DateTime(0).add(duration));
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 4.0), // 패딩 줄임
+                    child: Text(formatted, style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                  );
+                },
               ),
             ),
-          );
-        }).toList(),
-      ],
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 50, // 레이블 잘림 방지를 위해 50 유지
+                interval: (maxY - minY) / 5,
+                getTitlesWidget: (value, meta) {
+                  // 범위 크기에 따라 소수점 결정: 20 이하면 소수점 1자리, 아니면 정수
+                  int decimalPlaces = (maxY - minY) < 20 ? 1 : 0;
+                  return Text(value.toStringAsFixed(decimalPlaces),
+                      style: const TextStyle(fontSize: 10, color: Colors.grey));
+                },
+              ),
+            ),
+          ),
+          borderData: FlBorderData(
+            show: true,
+            border: const Border(
+              bottom: BorderSide(color: Colors.black26, width: 2),
+              left: BorderSide(color: Colors.black26, width: 2),
+              right: BorderSide.none,
+              top: BorderSide.none,
+            ),
+          ),
+          minX: 0,
+          maxX: maxX,
+          minY: minY,
+          maxY: maxY,
+          lineBarsData: bars, // 수정된 bars 리스트 사용
+        ),
+      ),
     );
   }
-  */
+
+
+  @override
+  Widget build(BuildContext context) {
+    // 로딩 중일 때 기본 분석 결과 사용 (점수 0, 상태 '로딩 중')
+    final analysis = _currentAnalysisResult ?? _analyzeDataPoints([]);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('수면 환경 분석'),
+        centerTitle: true,
+        backgroundColor: Colors.indigo, // LightControlPage와 통일
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: _isLoading && _sessionSummaries.isEmpty
+          ? const Center(child: CircularProgressIndicator(color: Colors.indigo))
+          : SingleChildScrollView(
+        // 하단 오버플로우를 확실히 해결하기 위해 하단 패딩을 50.0으로 조정
+        padding: const EdgeInsets.only(bottom: 50.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 1. 수면 점수 및 상태 표시 (LightControlPage의 전원 버튼 스타일)
+            _buildScoreDisplayCard(analysis),
+
+            // 2. 최근 세션 목록 (가로 스크롤 가능한 카드)
+            const Padding(
+              padding: EdgeInsets.only(left: 24.0, right: 24.0, top: 10, bottom: 10),
+              child: Text(
+                '최근 수면 기록 (7개)',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.indigo),
+              ),
+            ),
+            SizedBox(
+              height: 150,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 18.0),
+                itemCount: _sessionSummaries.length,
+                itemBuilder: (context, index) {
+                  return _buildSessionCard(_sessionSummaries[index]);
+                },
+              ),
+            ),
+            const SizedBox(height: 30),
+
+            // 3. 상세 그래프 및 탭 영역 (Card로 감싸서 UI 통일)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20.0),
+              child: Card(
+                elevation: 4,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                child: Column(
+                  children: [
+                    TabBar(
+                      controller: _tabController,
+                      isScrollable: true,
+                      labelColor: Colors.indigo,
+                      unselectedLabelColor: Colors.grey,
+                      indicatorColor: Colors.indigo,
+                      indicatorSize: TabBarIndicatorSize.label,
+                      tabs: _sensorConfigs.keys.map((name) => Tab(text: name)).toList(),
+                    ),
+                    const Divider(height: 1, color: Colors.black12),
+                    SizedBox(
+                      height: 300,
+                      child: TabBarView(
+                        controller: _tabController,
+                        children: _sensorConfigs.entries.map((entry) {
+                          // 그래프에 좌우 패딩만 적용하여 오버플로우 방지
+                          return _buildSensorLineChart(entry.key, entry.value);
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 30),
+
+            // 4. 센서별 최적 비율 표시 (작은 카드)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20.0),
+              child: Card(
+                elevation: 2,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                child: Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '센서별 최적 환경 유지 비율',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.black87),
+                      ),
+                      const Divider(height: 20, color: Colors.black12),
+                      ...analysis.optimalPercentage.entries.map((entry) {
+                        // Firebase 필드 이름에서 UI 표시 이름으로 다시 매핑
+                        String uiKey;
+                        switch (entry.key) {
+                          case 'co2': uiKey = 'CO2 (PPM)'; break;
+                          case 'temperature': uiKey = '온도 (°C)'; break;
+                          case 'humidity': uiKey = '습도 (%)'; break;
+                          case 'light': uiKey = '조도 (Lux)'; break;
+                          case 'sound': uiKey = '소음 (dB)'; break;
+                          default: uiKey = entry.key;
+                        }
+
+                        final percentage = entry.value;
+                        final color = _sensorConfigs[uiKey] ?? Colors.grey;
+
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8.0),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                                margin: const EdgeInsets.only(right: 10),
+                              ),
+                              Expanded(
+                                child: Text(
+                                  uiKey,
+                                  style: const TextStyle(fontWeight: FontWeight.w500),
+                                ),
+                              ),
+                              Text(
+                                '${percentage.toStringAsFixed(1)}%',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: color),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                      const SizedBox(height: 10),
+                      Text(
+                        '최적 범위: 온도(${_kThresholds['temperature']![0]}~${_kThresholds['temperature']![1]}°C), CO2(최대 1000PPM) 등',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      )
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

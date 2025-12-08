@@ -38,8 +38,18 @@ dev_dependencies:
 
   flutter_lints: ^5.0.0
 
+  flutter_launcher_icons: "^0.13.1"
+
 
 flutter:
 
   uses-material-design: true
 
+flutter_launcher_icons:
+  # 필수 설정
+  android: "lightsleep" # Android 아이콘 이름
+  ios: true                # iOS 아이콘 활성화
+  image_path: "assets/icon/app_icon2.png" # 💡 여기에 2단계에서 저장한 이미지 경로를 정확히 입력합니다.
+
+  adaptive_icon_background: "#1A237E" # 💡 다크 블루 계열의 배경색을 지정합니다.
+  adaptive_icon_foreground: "assets/icon/foreground_icon.png"

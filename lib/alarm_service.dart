@@ -18,6 +18,7 @@ class AlarmService {
     tz.initializeTimeZones();
 
     if (tz.timeZoneDatabase.locations.isNotEmpty) {
+      // 로컬 시간대 설정
       tz.setLocalLocation(tz.getLocation(tz.local.name));
     }
 
@@ -46,6 +47,7 @@ class AlarmService {
   static Future<bool> requestExactAlarmPermission() async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       try {
+        // Android 12 (API 31) 이상에서는 SCHEDULE_EXACT_ALARM 권한이 필요합니다.
         final status = await Permission.scheduleExactAlarm.status;
 
         if (status.isDenied) {
@@ -57,16 +59,18 @@ class AlarmService {
         if (kDebugMode) {
           print("Permission check failed (PlatformException): $e");
         }
+        // 권한 체크가 실패해도 기본적으로는 true를 반환하여 알람 스케줄링을 시도합니다.
         return true;
       }
     }
+    // iOS나 다른 플랫폼은 해당 권한이 필요 없습니다.
     return true;
   }
 
-  // 3. 알람 예약 함수 (제목/내용이 ID에 따라 결정됨)
+  // 3. 알람 예약 함수 (TimeOfDay 대신 이미 계산된 DateTime을 받도록 시그니처 수정)
   static Future<void> scheduleAlarm({
     required int id,
-    required TimeOfDay timeOfDay,
+    required DateTime dateTime, // 💡 DateTime 인자로 변경
   }) async {
     final bool hasPermission = await requestExactAlarmPermission();
 
@@ -77,22 +81,11 @@ class AlarmService {
       return;
     }
 
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduledDate = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
-      timeOfDay.hour,
-      timeOfDay.minute,
-    );
+    // 💡 전달받은 DateTime을 TZDateTime으로 변환하여 사용
+    final scheduledDate = tz.TZDateTime.from(dateTime, tz.local);
 
-    // 예약 시간이 현재 시간보다 이전이라면, 다음 날로 설정
-    if (scheduledDate.isBefore(now)) {
-      scheduledDate = scheduledDate.add(const Duration(days: 1));
-    }
 
-    // 💡 ID에 따라 제목과 내용을 명확히 분리하여 오류 방지
+    // ID에 따라 제목과 내용을 명확히 분리하여 오류 방지
     String title;
     String body;
     if (id == bedtimeAlarmId) {
@@ -131,7 +124,7 @@ class AlarmService {
         id,
         title,
         body,
-        scheduledDate,
+        scheduledDate, // 계산된 다음 알람 시각 사용
         notificationDetails,
         androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle, // 정확한 시간 예약 설정
         uiLocalNotificationDateInterpretation:

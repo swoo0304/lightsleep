@@ -77,7 +77,7 @@ class _MainScreenState extends State<MainScreen> {
               // 4. 프로필 탭
               Tab(
                 icon: FaIcon(FontAwesomeIcons.user, size: 22),
-                text: '프로필',
+                text: '주간 분석',
               ),
             ],
           ),
